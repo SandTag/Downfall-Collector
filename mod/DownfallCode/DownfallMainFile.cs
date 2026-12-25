@@ -71,8 +71,6 @@ public static class DownfallMainFile
                 new ModCredits.Section("LOC_ITA"),
                 new ModCredits.Section("LOC_RUS"),
                 new ModCredits.Section("LOC_KOR"),
-                //     new ModCredits.Section("LOC_PTB"),
-                //     new ModCredits.Section("LOC_DEU"),
                 new ModCredits.Section("LOC_JPN")
             ]),
             new ModCredits.Section("STS1")
@@ -84,7 +82,7 @@ public static class DownfallMainFile
         DisabledCharacterSync.CaptureStartupState();
 
         List<string> list =
-            ["Automaton", "Awakened", "Champ", "SlimeBoss", "Hermit", "Guardian", "Snecko", "Hexaghost"];
+            ["Automaton", "Awakened", "Champ", "SlimeBoss", "Hermit", "Guardian", "Snecko", "Hexaghost", "Collector"];
 
         foreach (var se in list) InitializeSubmod(se);
     }
