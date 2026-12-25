@@ -1,7 +1,6 @@
 ﻿using System.Reflection;
 using System.Text.Json;
 using Downfall.DownfallCode.Abstract;
-using Downfall.DownfallCode.Compatibility;
 using MegaCrit.Sts2.Core.Debug;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
@@ -47,6 +46,7 @@ public static class DownfallMetrics
             AllowedGameModes = new HashSet<string> { "STANDARD", "DREAD", "BLITZ" },
             MinFloorsForGameMode = mode => mode == "BLITZ" ? 3 : 5,
             ModVersionProvider = DownfallMainFile.GetDownfallVersion,
+            ModListProvider = MetricsModList.LoadedMods,
             // Base-game characters are matched by namespace, not type: Fool only exists in the beta game version.
             IsOwnCharacter = e => e is DownfallCharacterModel or Ironclad or Defect or Silent or Necrobinder or Regent
                                   || e.GetType().Namespace == typeof(Ironclad).Namespace,
@@ -120,11 +120,12 @@ public static class DownfallMetrics
         }
 
         var progress = SaveManager.Instance.Progress;
-        var metrics = new CompatRunMetrics
+        var metrics = new RunMetrics
         {
             Ascension = run.Ascension,
             TotalPlaytime = progress.TotalPlaytime,
-            TotalWinRate = progress.Wins / (float)progress.NumberOfRuns,
+            TotalWinRate = progress.GetTotalNumberOfWins() / (float)progress.GetTotalNumberOfRuns(),
+            GameMode = run.GameMode.ToString().ToUpperInvariant(),
             NumReloads = run.NumReloads,
             BuildId = ReleaseInfoManager.Instance.ReleaseInfo?.Version ?? "NON-RELEASE-VERSION",
             BuildType = PlatformUtil.GetPlatformBranch().ToName(),
@@ -169,7 +170,6 @@ public static class DownfallMetrics
                     e.GetEntry(localPlayerId).PotionDiscarded)
                 .Select<ModelId, string>(p => p.Entry).ToList()
         };
-        RunMetricsCompat.ApplyGameMode(metrics, run);
         return metrics;
     }
 }

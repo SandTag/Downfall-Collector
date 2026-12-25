@@ -2,7 +2,6 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
-using Downfall.DownfallCode.Compatibility;
 using MegaCrit.Sts2.Core.AutoSlay;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Logging;
@@ -33,6 +32,12 @@ public sealed class MetricsUploaderConfig
 
     /// <summary>Returns the mod version string embedded in the wrapped payload.</summary>
     public Func<string> ModVersionProvider { get; init; } = () => "unknown";
+
+    /// <summary>
+    ///     Optional: the mods loaded in this game, sent as the envelope's <c>mods</c> array. When null the field is
+    ///     left out, which is exactly the older envelope; a server column for it must default to an empty list.
+    /// </summary>
+    public Func<IReadOnlyList<ModEntry>>? ModListProvider { get; init; }
 
     /// <summary>
     ///     Optional predicate deciding whether the local player's character belongs to this mod.
@@ -69,7 +74,7 @@ public sealed class MetricsUploaderConfig
 
     /// <summary>
     ///     Optional custom envelope: (dataJson, modVersion, modName) => body.
-    ///     Defaults to {"mod_version": &lt;version&gt;, "modded": &lt;bool&gt;, "data": &lt;dataJson&gt;}.
+    ///     Defaults to {"mod_version": &lt;version&gt;, "modded": &lt;bool&gt;, ["mods": &lt;array&gt;,] "data": &lt;dataJson&gt;}.
     /// </summary>
     public Func<string, string, string, string>? WrapPayload { get; init; }
 
@@ -160,7 +165,7 @@ public sealed class RunMetricsUploader<TPayload>
         var log = _config.Logger;
         var mod = _config.ModName;
 
-        if (!RunMetricsCompat.ShouldUploadRunMetrics()) return false;
+        if (!MetricUtilities.ShouldUploadMetrics(isRunMetrics: true)) return false;
 
         if (string.IsNullOrEmpty(_config.ApiKey))
         {
@@ -180,7 +185,7 @@ public sealed class RunMetricsUploader<TPayload>
             return false;
         }
 
-        var gameMode = RunMetricsCompat.GetGameMode(run);
+        var gameMode = run.GameMode.ToString().ToUpperInvariant();
         if (!_config.AllowedGameModes.Contains(gameMode))
         {
             log?.Info($"[{mod}] Skipping metrics upload, game mode {gameMode} is not uploaded.");
@@ -265,7 +270,7 @@ public sealed class RunMetricsUploader<TPayload>
             var version = _config.ModVersionProvider();
             var body = _config.WrapPayload is { } wrap
                 ? wrap(dataJson, version, mod)
-                : DefaultWrap(dataJson, version, modded);
+                : BuildEnvelope(dataJson, version, modded, _config.ModListProvider?.Invoke());
 
             var bytes = Encoding.UTF8.GetBytes(body);
 
@@ -302,10 +307,12 @@ public sealed class RunMetricsUploader<TPayload>
         }
     }
 
-    private static string DefaultWrap(string dataJson, string version, bool modded)
+    /// <param name="mods">Null leaves the <c>mods</c> field out entirely (the pre-mod-list envelope).</param>
+    internal static string BuildEnvelope(string dataJson, string version, bool modded, IReadOnlyList<ModEntry>? mods)
     {
+        var modsField = mods == null ? "" : $"\"mods\":{MetricsModList.ToJson(mods)},";
         return
-            $"{{\"mod_version\":{JsonSerializer.Serialize(version)},\"modded\":{(modded ? "true" : "false")},\"data\":{dataJson}}}";
+            $"{{\"mod_version\":{JsonSerializer.Serialize(version)},\"modded\":{(modded ? "true" : "false")},{modsField}\"data\":{dataJson}}}";
     }
 
     private void ApplyDefaultHeaders(HttpRequestMessage request)

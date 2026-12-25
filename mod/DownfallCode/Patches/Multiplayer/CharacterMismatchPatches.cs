@@ -1,11 +1,9 @@
-﻿using System.Runtime.CompilerServices;
-using System.Text;
+﻿using System.Text;
 using Downfall.DownfallCode.Multiplayer;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Multiplayer;
-using MegaCrit.Sts2.Core.Multiplayer.Transport.Steam;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.TestSupport;
 
@@ -29,35 +27,16 @@ internal static class AdvertiseDisabledCharactersPatch
 }
 
 /// <summary>
-/// Remembers the Steam lobby of a join whose handshake just failed. The client leaves the lobby right after, so this
-/// is the last moment the id is still available for rejoining after a restart.
-/// </summary>
-[HarmonyPatch(typeof(NetClientGameService), nameof(NetClientGameService.HandshakeFailed))]
-internal static class CaptureFailedJoinLobbyPatch
-{
-    [HarmonyPrefix]
-    private static void Prefix(NetClientGameService __instance)
-    {
-        DisabledCharacterSync.FailedJoinLobbyId = (__instance.NetClient as SteamClient)?.LobbyId?.m_SteamID;
-    }
-}
-
-/// <summary>
 /// When joining fails on a mod/hash mismatch and the host's disabled characters differ from ours, replace the generic
-/// error with a popup that offers to adopt the host's settings and restart.
+/// error with a popup that shows the difference and tells the player to match the host and restart the game by hand.
 /// </summary>
 [HarmonyPatch(typeof(NErrorPopup), nameof(NErrorPopup.Create), typeof(NetErrorInfo))]
 internal static class CharacterMismatchPopupPatch
 {
-    internal sealed record PendingApply(List<string> Disabled, ulong? LobbyId);
-
-    /// <summary>Popups created here, with the host's disabled set they should apply.</summary>
-    internal static readonly ConditionalWeakTable<NErrorPopup, PendingApply> HostSettings = new();
-
     [HarmonyPrefix]
     private static bool Prefix(NetErrorInfo info, ref NErrorPopup? __result)
     {
-        if (TestMode.IsOn || DisabledCharacterSync.JustSynced) return true;
+        if (TestMode.IsOn) return true;
 
         var extra = info.ConnectionExtraInfo;
         if (extra == null || extra.localIsHost) return true;
@@ -80,10 +59,9 @@ internal static class CharacterMismatchPopupPatch
         body.Add("original", originalText);
         body.Add("characters", characters.GetFormattedText());
         var popup = NErrorPopup.Create(new LocString("settings_ui", "DOWNFALL-CHARACTER_MISMATCH.title"), body,
-            new LocString("settings_ui", "DOWNFALL-CHARACTER_MISMATCH.cancel"), false);
+            new LocString("settings_ui", "DOWNFALL-CHARACTER_MISMATCH.ok"), false);
         if (popup == null) return true;
 
-        HostSettings.Add(popup, new PendingApply(host, DisabledCharacterSync.FailedJoinLobbyId));
         __result = popup;
         return false;
     }
@@ -140,25 +118,5 @@ internal static class CharacterMismatchPopupPatch
     private static string Text(string key)
     {
         return new LocString("settings_ui", "DOWNFALL-CHARACTER_MISMATCH.table." + key).GetFormattedText();
-    }
-}
-
-/// <summary>Rewires the buttons of popups created by <see cref="CharacterMismatchPopupPatch" />.</summary>
-[HarmonyPatch(typeof(NErrorPopup), nameof(NErrorPopup._Ready))]
-internal static class CharacterMismatchPopupButtonsPatch
-{
-    [HarmonyPostfix]
-    private static void Postfix(NErrorPopup __instance)
-    {
-        if (!CharacterMismatchPopupPatch.HostSettings.TryGetValue(__instance, out var pending)) return;
-
-        var popup = __instance.GetNode<NVerticalPopup>("VerticalPopup");
-        popup.DisconnectSignals();
-        popup.InitYesButton(new LocString("settings_ui", "DOWNFALL-CHARACTER_MISMATCH.apply"), _ =>
-        {
-            DisabledCharacterSync.Apply(pending.Disabled);
-            DisabledCharacterSync.RestartGame(pending.LobbyId);
-        });
-        popup.InitNoButton(new LocString("settings_ui", "DOWNFALL-CHARACTER_MISMATCH.cancel"), _ => { });
     }
 }
